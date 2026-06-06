@@ -1,188 +1,174 @@
-## 📌 Overview
+# Hand Gesture Recognition 🖐
 
-This project demonstrates the use of Computer Vision for real-time hand tracking and gesture recognition. The system captures video from a webcam, detects hand landmarks using MediaPipe, classifies gestures based on landmark positions, and performs predefined actions.
-
-The project can serve as a foundation for applications such as:
-
-- Touchless Media Control
-- Virtual Mouse Systems
-- Smart Home Automation
-- Sign Language Recognition
-- Human-Computer Interaction (HCI)
+Real-time hand gesture detection and media-control mapping using **MediaPipe** and **OpenCV**.
 
 ---
 
-## 🚀 Features
+## Features
 
-- Real-time webcam-based hand tracking
-- Detection of 21 hand landmarks
-- Gesture recognition using landmark positions
-- Visual display of landmarks and gesture labels
-- Gesture-to-action mapping
-- Lightweight and easy to run
-- Extendable architecture for custom gestures
+| Gesture | Symbol | Mapped Action |
+|---|---|---|
+| Thumbs Up | 👍 | ▶ Play |
+| Thumbs Down | 👎 | ⏸ Pause |
+| Fist | ✊ | ⏹ Stop |
+| Open Palm | 🖐 | 🔊 Volume Up |
+| Peace / V-Sign | ✌ | ⏭ Next Track |
+| Pointing Up | ☝ | 🔇 Mute / Unmute |
+| OK Sign | 👌 | 🔉 Volume Down |
+
+- **Temporal smoothing** — majority-vote over a rolling 8-frame window eliminates flicker
+- **Debounced action log** — same gesture won't re-fire within 2 seconds
+- **On-screen HUD** — gesture name, action, FPS counter, action log, gesture legend
+- **Screenshot support** — press `S` to capture the current frame
+- Supports up to **2 hands** detected simultaneously (primary hand drives actions)
 
 ---
 
-## 🛠️ Technologies Used
+## Project Structure
 
-- Python 3.x
-- OpenCV
-- MediaPipe
-- NumPy
-
----
-
-## 📂 Project Structure
-
-```text
-Hand-Gesture-Recognition/
-│
-├── hand_gesture.py        # Main application
-├── requirements.txt       # Project dependencies
-├── README.md              # Documentation
-└── assets/                # Screenshots and demo files
+```
+hand_gesture_recognition/
+├── gesture_recognition.py   # Main script — run this
+├── test_gestures.py         # pytest unit tests
+├── requirements.txt         # Python dependencies
+└── README.md
 ```
 
 ---
 
-## ✋ Supported Gestures
-
-| Gesture | Description | Action |
-|----------|------------|---------|
-| 🖐 Open Palm | All fingers extended | Play |
-| ✊ Fist | All fingers folded | Pause |
-| 👍 Thumbs Up | Thumb raised | Increase Volume |
-
----
-
-## ⚙️ Installation
-
-### 1. Clone the Repository
+## Installation
 
 ```bash
-git clone https://github.com/yourusername/Hand-Gesture-Recognition.git
-```
+# 1. Create a virtual environment (recommended)
+python -m venv .venv
+source .venv/bin/activate        # Linux / macOS
+.venv\Scripts\activate           # Windows
 
-### 2. Navigate to Project Directory
-
-```bash
-cd Hand-Gesture-Recognition
-```
-
-### 3. Install Dependencies
-
-```bash
+# 2. Install dependencies
 pip install -r requirements.txt
 ```
 
----
-
-## 📋 Requirements
-
-Create a `requirements.txt` file containing:
-
-```txt
-opencv-python
-mediapipe
-numpy
-```
+> **Python 3.9 – 3.11** recommended for best MediaPipe compatibility.
 
 ---
 
-## ▶️ Running the Application
-
-Execute the following command:
+## Usage
 
 ```bash
-python hand_gesture.py
+# Default (camera 0, GUI window)
+python gesture_recognition.py
+
+# Specific camera index
+python gesture_recognition.py --camera 1
+
+# Headless / CI mode (no GUI)
+python gesture_recognition.py --no-display
+```
+
+### Keyboard shortcuts (GUI window)
+
+| Key | Action |
+|---|---|
+| `Q` / `ESC` | Quit |
+| `S` | Save screenshot to `screenshots/` |
+| `R` | Reset action log |
+
+---
+
+## Running Tests
+
+```bash
+pip install pytest
+pytest test_gestures.py -v
+```
+
+All 11 tests cover:
+- Each individual gesture classifier
+- GESTURE_MAP completeness and field validation
+- GestureSmoother rolling-window majority vote
+- ActionLog debouncing and Unknown-gesture filtering
+
+---
+
+## How It Works
+
+### 1. Hand Landmark Detection (MediaPipe)
+MediaPipe Hands produces 21 3-D landmarks per hand at ~30 fps on CPU.
+
+```
+               8   12  16  20
+               |   |   |   |
+               7   11  15  19
+           4   |   |   |   |
+           |   6   10  14  18
+           3   |   |   |   |
+           |   5---9--13--17
+           2  /
+      0----1
+```
+
+### 2. Rule-Based Gesture Classifier
+Each gesture is detected by checking geometric relationships between landmarks:
+
+- **Finger extended** — `tip.y < pip.y` (screen coordinates: smaller y = higher)
+- **Thumb extended** — `tip.x` position relative to `ip.x`, mirrored for left/right hand
+- **OK sign** — Euclidean distance between thumb tip and index tip < threshold
+
+### 3. Temporal Smoothing
+A `deque` of length 8 accumulates recent raw predictions.
+The gesture with the highest count wins (majority vote), eliminating single-frame noise.
+
+### 4. Action Dispatching
+`ActionLog.trigger()` fires only when:
+- The gesture is not `"Unknown"`
+- At least 2 seconds have elapsed since the same gesture last fired
+
+---
+
+## Extending the Project
+
+### Add a new gesture
+1. Write a detection function in `gesture_recognition.py`
+2. Add it to the `classify_gesture()` function
+3. Add an entry to `GESTURE_MAP`
+4. Write a corresponding test in `test_gestures.py`
+
+### Connect to real media controls
+Replace the print statement in `ActionLog.trigger()` with OS-level calls:
+
+```python
+import subprocess
+
+ACTION_COMMANDS = {
+    "▶  Play":          ["playerctl", "play"],
+    "⏸  Pause":         ["playerctl", "pause"],
+    "⏭  Next Track":    ["playerctl", "next"],
+    "🔊 Volume Up":     ["amixer", "-D", "pulse", "sset", "Master", "10%+"],
+    "🔉 Volume Down":   ["amixer", "-D", "pulse", "sset", "Master", "10%-"],
+    "🔇 Mute / Unmute": ["amixer", "-D", "pulse", "sset", "Master", "toggle"],
+}
+
+# Inside trigger():
+cmd = ACTION_COMMANDS.get(action)
+if cmd:
+    subprocess.Popen(cmd)
+```
+
+### Use a pre-trained ML classifier instead of rules
+Collect landmark data with `collect_dataset.py` (not included), train a small MLP or SVM,
+and swap `classify_gesture()` with `model.predict(landmark_vector)`.
+
+---
+
+## Requirements
+
+```
+mediapipe>=0.10.0
+opencv-python>=4.8.0
+numpy>=1.24.0
 ```
 
 ---
 
-## 📸 How It Works
-
-1. Webcam captures live video.
-2. MediaPipe detects hand landmarks.
-3. Landmark positions are analyzed.
-4. Gesture is classified.
-5. Corresponding action is displayed.
-6. Results are shown in real time on the screen.
-
----
-
-## 🧠 Gesture Detection Logic
-
-The system uses a rule-based approach:
-
-- Open Palm → All fingers extended
-- Fist → All fingers folded
-- Thumbs Up → Thumb extended while other fingers remain folded
-
-These conditions are determined by comparing landmark coordinates generated by MediaPipe.
-
----
-
-## 📊 Sample Output
-
-```text
-Gesture Detected: Open Palm
-Action: Play
-
-Gesture Detected: Fist
-Action: Pause
-
-Gesture Detected: Thumbs Up
-Action: Increase Volume
-```
-
----
-
-## 🔮 Future Enhancements
-
-- Machine Learning-based gesture classification
-- Custom gesture training
-- Multiple hand support
-- Virtual mouse and keyboard control
-- Sign language recognition
-- Smart home device integration
-- Gesture-controlled presentations
-
----
-
-## 🎯 Learning Outcomes
-
-Through this project, you will learn:
-
-- Computer Vision fundamentals
-- Real-time video processing
-- MediaPipe hand tracking
-- OpenCV image handling
-- Landmark-based gesture recognition
-- Human-Computer Interaction concepts
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome.
-
-1. Fork the repository
-2. Create a feature branch
-3. Commit your changes
-4. Push to your branch
-5. Create a Pull Request
-
----
-
-## 📜 License
-
-This project is licensed under the MIT License.
-
----
-
-## 👨‍💻 Author
-
-Kumar Shivam
-
-If you found this project useful, consider giving it a ⭐ on GitHub.
+## License
+MIT — free to use, modify, and distribute.
